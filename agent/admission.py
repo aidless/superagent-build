@@ -48,15 +48,17 @@ def gate(inp: Input, cfg: AdmissionConfig,
     if inp.is_bot and inp.thread_key not in cfg.bot_allowlist:
         return GateResult("bot", [])
 
-    # follow-up：同线程已有开放 ticket 的人消息 → 附加到既有 ticket
-    if inp.is_human and inp.thread_key in thread_open_tickets:
+    # 白名单必须先判：follow_up 不能成为白名单外用户绕过鉴权的通道
+    whitelisted = inp.id.split(":", 1)[0] in cfg.whitelist or inp.thread_key in cfg.whitelist
+
+    # follow-up：同线程已有开放 ticket 的白名单内人消息 → 附加到既有 ticket
+    if inp.is_human and whitelisted and inp.thread_key in thread_open_tickets:
         return GateResult("follow_up", ["follow_up"],
                           open_ticket_id=thread_open_tickets[inp.thread_key])
 
     if not inp.is_human:
         return GateResult("bot", [])
 
-    whitelisted = inp.id.split(":", 1)[0] in cfg.whitelist or inp.thread_key in cfg.whitelist
     if not whitelisted:
         return GateResult("broadcast", [])
 
