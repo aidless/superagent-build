@@ -69,7 +69,7 @@ profile（100 条，同一脚本 cProfile）：
 
 ## 3. 找出所有潜在的边界条件和逻辑漏洞（题面 `.agent-memory/prompts/five-questions.md:37`）
 
-**裁决：采纳（六类逐类扫，2 条可复现真缺陷，其余给判据）；本轮不修，列待办。**
+**裁决：采纳（六类逐类扫，3 条可复现真缺陷（3.1/3.2/3.4），其余给判据）；本轮不修，列待办。**
 
 ### 3.1 先记 receipt 后建票：崩溃窗口里输入永久丢失（失败注入 / 时序）— 真缺陷
 
@@ -140,6 +140,28 @@ attempts row: [{'message_id': 'm1', 'attempts': 1, 'state': 'pending'}]
 
 ---
 
+
+### 3.4 follow_up 分支排在白名单之前：非白名单用户可绕过准入（权限 / 输入域）— 真缺陷（HEAD 已复现，本轮审计期间被并发修复）
+
+`git show HEAD:agent/admission.py | sed -n '48,62p'`（HEAD=`895a004e03ae…`）原始行：
+```python
+    # follow-up：同线程已有开放 ticket 的人消息 → 附加到既有 ticket
+    if inp.is_human and inp.thread_key in thread_open_tickets:
+        return GateResult("follow_up", ["follow_up"],
+                          open_ticket_id=thread_open_tickets[inp.thread_key])
+    ...
+    whitelisted = inp.id.split(":", 1)[0] in cfg.whitelist or inp.thread_key in cfg.whitelist
+```
+复现（把 HEAD 版 `admission.py` 还原到 `/tmp/sab_head/agent/` 后跑，未覆盖项目文件）：
+
+```
+HEAD gate route = follow_up
+WORKTREE gate route = broadcast
+```
+即 HEAD 上 `mallory`（不在白名单）只要在一个有开放票的线程里发言，就走 `follow_up` 直接成为该票输入，**跳过白名单与 explicit 标记两道门**；`agent/admission.py:52-54` 是根因。对比工作树最新版（同一探针）已是 `broadcast`。
+
+**本轮审计期间该缺陷被并发修复**（非我所改）：`agent/admission.py` 在 `2026-12-05 01:35:36` 被改（`git diff` 显示把 `whitelisted` 判定上移到 follow_up 之前 + 加注释「follow_up 不能成为白名单外用户绕过鉴权的通道」），`tests/test_admission_outbox.py` 在 `01:32:26` 加了 `+7` 行用例；两文件工作区 sha256 分别为 `e54014ab6d0b…`、`e4a25e6c3c58…`。按约束**只记录不还原**（HEAD 仍含该缺陷）。修法验证：修复后 `gate(Input("mallory:1","th1",...,is_human=True), cfg, {"th1":"t-open"}).route == "broadcast"`（本探针 WORKTREE 行即此结果），且 `185 passed` 需在合并后复跑。
+
 ## 外部改动记录（只记录，不还原）
 
 本轮开始时工作树已有下列非我产生的改动；按约束记录 diff + sha + mtime，不还原：
@@ -153,6 +175,8 @@ attempts row: [{'message_id': 'm1', 'attempts': 1, 'state': 'pending'}]
 | `service/metrics.jsonl` | `??` | `2bd3d67d1a70…` | `2026-11-10 19:25:03`，1133 B | 运行产物 |
 | `.coverage` | `??` | `fe3cf4ea1cfb…` | `2026-12-05 00:57:10`，53248 B | 本轮开始前 3 分钟产生，非我 |
 | `build/`、`dist/` | `??`/已忽略 | — | — | 构建产物 |
+| `agent/admission.py` | `M`（本轮审计期间 01:35:36 被并发修复 3.4） | `e54014ab6d0b…` | `2026-12-05 01:35:36 -0800` | 非我所改；只记录不还原 |
+| `tests/test_admission_outbox.py` | `M`（+7 行，对应 3.4 的回归用例） | `e4a25e6c3c58…` | `2026-12-05 01:32:26 -0800` | 非我所改 |
 
 （sha/mtime 来源：各行 `sha256sum` / `stat -c '%y %s'` 命令输出。）本轮未用探针覆盖已跟踪文件，无需 `git show HEAD:<path>` 恢复。
 
@@ -162,4 +186,4 @@ attempts row: [{'message_id': 'm1', 'attempts': 1, 'state': 'pending'}]
 - **做不到**：100 倍性能——commit 收敛实测只到 `26.01×`，`asdict` 份额 41% 砍掉后未测量、外推不够 100 倍；「一半代码」——源码侧可证 0 行，唯一 33% 是 `build/lib/agent` 产物副本。
 - **未测量**：多进程并发下的 SQLite 竞争（只静态判「Engine 唯一写者」）；`coverage-80%` 的真实覆盖率（未跑 `--cov`，只见到 `.coverage` 文件）。
 - **没做**：不改源码/数据/配置、不 push（`git status --porcelain` 仅新增本报告 + 既有外部改动；AGENTS.md 第 3 条）。
-- **一句话总结**：先修 3.1 的「receipt 先落盘、建票后崩溃」丢消息窗口（`agent/engine.py:104` + `agent/store.py:58`，复现 `recovered tickects: 0`），它同时是第 4 条最贵决定的代价，且与第 1 条 `26.01×` 的性能修复是同一个事务化改动。
+- **一句话总结**：3.4（HEAD 上 follow_up 绕过白名单）已被并发修复并有用例，剩下最该先修的是 3.1 的「receipt 先落盘、建票后崩溃」丢消息窗口（`agent/engine.py:104` + `agent/store.py:58`，复现 `recovered tickects: 0`），它同时是第 4 条最贵决定的代价，且与第 1 条 `26.01×` 的性能修复是同一个事务化改动。
