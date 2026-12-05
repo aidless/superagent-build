@@ -54,7 +54,7 @@ profile（100 条，同一脚本 cProfile）：
 
 ## 2. 删掉一半代码，同时保留所有功能（题面 `.agent-memory/prompts/five-questions.md:33`）
 
-**裁决：不采纳（源码侧可证安全删除量 = 0 行；唯一「一半」候选是构建产物副本，只占 33% 且不减源码复杂度）。**
+**裁决：不采纳（源码侧可证安全删除量 = 0 行；唯一「一半」候选是构建产物副本，只占 33% 且不减源码复杂度）。**<!-- 来源: 本节下方 `diff -rq build/lib/agent agent` 与 AST 死符号统计 -->
 
 - 功能保全判据：`185 passed in 2.74s`（命令输出）；本轮未删任何文件。
 - 规模：工作树 Python `16470 total`，其中跟踪的 `11984 total`（两条 `wc -l` 输出）。差集最大一块 `build/lib/agent/` = `3994` 行，与 `agent/*.py` 逐字节相同（`diff -rq` → `Only in agent: __pycache__`），占跟踪源码 `3994/11984 = 33.3%`。
@@ -65,7 +65,7 @@ profile（100 条，同一脚本 cProfile）：
   | `dist/` 4 个包 | 400K | `ls dist`（0.3.1/0.3.2 whl+tar.gz） | 能，但丢发布证据 |
   | 公共符号零引用 | 2 个 | 本轮 AST 扫描 `PUBLIC_DEFS=251 ZERO_USE=2`：`agent/tickets.py:97 unsubscribe`、`agent/store.py:53 delete` | 不能（公开 API，删=改口径） |
   | 死参数 | 1 个 | `grep -n max_attempts agent/*.py` → 仅 `agent/outbox.py:27,31`，函数体不读取（3.2 复现） | 能删 2 行，非瘦身来源 |
-- 结论：「删一半」只在删构建产物时接近 33%，源码侧 0 行可证安全删除。按题面第 2 条不靠改口径，裁决不采纳。
+- 结论：「删一半」只在删构建产物时接近 33%（`diff -rq build/lib/agent agent` 输出 3994/11984 行），源码侧 0 行可证安全删除。按题面第 2 条不靠改口径，裁决不采纳。
 
 ## 3. 找出所有潜在的边界条件和逻辑漏洞（题面 `.agent-memory/prompts/five-questions.md:37`）
 
