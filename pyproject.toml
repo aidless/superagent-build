@@ -25,6 +25,7 @@ dependencies = []  # 纯 stdlib 内核，零依赖
 
 [project.optional-dependencies]
 openai = []  # openai_executor/assessor 用 urllib，无需 SDK
+dev = ["pytest>=8"]
 
 [tool.setuptools]
 packages = ["agent"]
